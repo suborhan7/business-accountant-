@@ -21,4 +21,6 @@ PLAYWRIGHT=playwright CHROME=/path/to/chrome npm run test:ui
 
 Only people in the `members` table can read or change the book. A member makes a one-time link under Account to add a partner or set a new password.
 
+Each shop has its own book, and access rules keep them apart. Only the first shop (`books.host`) can make links that open a new shop.
+
 Upcoming cars are not counted as money spent, and pre-bookings are not counted as sales.

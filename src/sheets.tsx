@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import * as api from "#api";
 import { today, useI18n, type Key } from "./lib/i18n";
 import { guessCols, importPatch, int, key, num, parseTable, readRows, type Col, type Item, type Lot, type Patch, type Payment, type Stage, type Status } from "./lib/logic";
-import { Form, Icon, Inp, Pick, Pill, Seg, Sheet, statusKey, useApp, type SheetState } from "./ui";
+import { Form, Icon, Inp, Pick, Pill, Seg, Sheet, statusKey, useApp, useInstall, type SheetState } from "./ui";
 import { useDeliver } from "./pages";
 
 const uid = () => crypto.randomUUID(), str = (n?: number) => (n ? String(n) : "");
@@ -165,9 +165,22 @@ function Paste() {
 
 // A leading = + - @ would run as a formula when the file is opened in Sheets.
 const csv = (rows: (string | number)[][]) => "\ufeff" + rows.map((r) => r.map((v) => (typeof v === "number" ? v : `"${(/^[=+\-@]/.test(v) ? "'" + v : v).replace(/"/g, '""')}"`)).join(",")).join("\r\n");
+type Theme = "light" | "dark" | "auto";
+function Look() {
+  const { t } = useI18n(), root = document.documentElement, [v, setV] = useState((root.dataset.theme ?? "light") as Theme);
+  const set = (x: Theme) => { setV(x); root.dataset.theme = x; try { localStorage.setItem("theme", x); } catch { /* private mode */ } };
+  return <Seg label={t("look")} v={v} set={set} opts={[["light", t("light")], ["dark", t("dark")], ["auto", t("auto")]]} />;
+}
+function ShopName() {
+  const { shop, reload } = useApp(), { t } = useI18n(), [v, setV] = useState(shop?.name ?? ""), [note, setNote] = useState("");
+  if (!shop) return null;
+  const save = async () => { try { await api.renameShop(shop.id, v.trim()); reload(); setNote(t("saved")); } catch { setNote(t("e_save")); } };
+  return <div><div className="two"><Inp label={t("shopName")} v={v} set={(s) => { setV(s.slice(0, 60)); setNote(""); }} /><button className="btn" disabled={!v.trim() || v.trim() === shop.name} onClick={save}>{t("save")}</button></div>{note && <small role="status">{note}</small>}</div>;
+}
 function Account() {
-  const { c, book } = useApp(), { t } = useI18n(), [people, setPeople] = useState<api.Member[]>([]), [link, setLink] = useState<{ url: string; who: string } | null>(null), [err, setErr] = useState(""), [copied, setCopied] = useState(false);
+  const { install, installed } = useInstall(), { c, book, shop } = useApp(), { t } = useI18n(), [people, setPeople] = useState<api.Member[]>([]), [link, setLink] = useState<{ url: string; who: string } | null>(null), [err, setErr] = useState(""), [copied, setCopied] = useState(false);
   useEffect(() => { api.getMembers().then(setPeople, () => setErr(t("offline"))); }, []);
+  const give = async () => { setErr(""); setCopied(false); try { setLink({ url: await api.makeShopInvite(), who: t("otherShop") }); } catch { setErr(t("e_save")); } };
   const make = async (m?: api.Member) => { setErr(""); setCopied(false); try { setLink({ url: await api.makeInvite(m?.user_id ?? null), who: m?.name ?? t("partner") }); } catch { setErr(t("e_save")); } };
   const file = (name: string, rows: (string | number)[][]) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv(rows)], { type: "text/csv" })); a.download = `${name}-${today()}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); };
   const files: [Key, () => void][] = [
@@ -176,10 +189,13 @@ function Account() {
     ["costs", () => file("costs", [["Date", "What", "Type", "Amount"], ...book.costs.map((x) => [x.spent_on, x.what, x.type, x.amount])])],
   ];
   return <Sheet title={t("account")} onClose={useClose()}><div className="sbody">
-    <h3>{t("partners")}</h3><div className="card flat">{people.map((m) => <div className="line" key={m.user_id}><b className="grow">{m.name}</b><button className="btn small" onClick={() => make(m)}>{t("resetFor")}</button></div>)}</div>
-    <button className="btn main" onClick={() => make()}>{t("invite")}</button>
+    <ShopName /><h3>{t("partners")}</h3><div className="card flat">{people.map((m) => <div className="line" key={m.user_id}><b className="grow">{m.name}</b><button className="btn small" onClick={() => make(m)}>{t("resetFor")}</button></div>)}</div>
+    <button className="btn main" onClick={() => make()}>{t("invite")}</button><p className="sub">{t("inviteHelp")}</p>
+    {shop?.host && <><button className="btn" onClick={give}>{t("giveApp")}</button><p className="sub">{t("giveHelp")}</p></>}
     {link && <div className="box"><p>{t("linkReady", { n: link.who })}</p><input readOnly value={link.url} aria-label={t("copy")} onFocus={(e) => e.target.select()} /><button className="btn" onClick={() => navigator.clipboard.writeText(link.url).then(() => setCopied(true), () => {})}>{t(copied ? "copied" : "copy")}</button></div>}
     {err && <p className="err" role="alert">{err}</p>}
+    <h3>{t("install")}</h3>{install ? <button className="btn" onClick={install}>{t("install")}</button> : <p className="sub">{t(installed ? "installed" : "installSteps")}</p>}
+    <Look />
     <h3>{t("backup")}</h3><p className="sub">{t("backupHelp")}</p><div className="acts">{files.map(([k, f]) => <button className="btn" key={k} onClick={f}>{t(k)}</button>)}</div>
     <button className="btn text danger" onClick={() => api.signOut()}>{t("signOut")}</button>
   </div></Sheet>;

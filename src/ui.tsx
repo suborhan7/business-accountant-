@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import type { Shop } from "#api";
 import type { Calc, Book, Patch, Status } from "./lib/logic";
 import { useI18n, type Key } from "./lib/i18n";
 
@@ -11,7 +12,7 @@ export const Icon = ({ n, s = 24 }: { n: string; s?: number }) => <svg width={s}
 export type SheetState =
   | { k: "add" } | { k: "account" } | { k: "paste" } | { k: "cost"; id?: string } | { k: "car"; id: string } | { k: "carForm"; id?: string } | { k: "move"; id: string }
   | { k: "order"; id: string } | { k: "orderForm"; id?: string; car?: string } | { k: "pay"; id: string };
-export type AppApi = { book: Book; c: Calc; commit: (p: Patch, msg?: Key) => Promise<void>; open: (s: SheetState | null) => void; notify: (k: Key) => void };
+export type AppApi = { shop: Shop | null; reload: () => void; book: Book; c: Calc; commit: (p: Patch, msg?: Key) => Promise<void>; open: (s: SheetState | null) => void; notify: (k: Key) => void };
 export const AppCtx = createContext<AppApi>(null as never);
 export const useApp = () => useContext(AppCtx);
 
@@ -54,6 +55,16 @@ export function Pick({ label, v, set, list }: { label: string; v: string; set: (
 }
 export const statusKey: Record<Status, Key> = { prebooked: "prebooked", sold: "toDeliver", delivered: "delivered", cancelled: "cancelled" };
 export const Pill = ({ s }: { s: Status }) => { const { t } = useI18n(); return <span className={"pill " + s}>{t(statusKey[s])}</span>; };
+export const initials = (s: string) => s.trim().split(/\s+/).slice(0, 3).map((w) => [...w][0]).join("").toUpperCase();
+type Offer = Event & { prompt: () => Promise<unknown> };
+/** offer is set when the browser lets this page show its own install prompt. */
+export function useInstall() {
+  const w = window as unknown as { installOffer?: Offer }, [offer, setOffer] = useState(w.installOffer);
+  useEffect(() => { const f = () => setOffer(w.installOffer), done = () => { w.installOffer = undefined; f(); }; addEventListener("installoffer", f); addEventListener("appinstalled", done); return () => { removeEventListener("installoffer", f); removeEventListener("appinstalled", done); }; }, []);
+  // The browser accepts one prompt per offer.
+  const install = offer && (async () => { w.installOffer = undefined; dispatchEvent(new Event("installoffer")); await offer.prompt(); });
+  return { install, installed: matchMedia("(display-mode: standalone)").matches };
+}
 export function LangToggle({ set }: { set: (l: "en" | "bn") => void }) {
   const { lang } = useI18n();
   return <div className="lang" role="group" aria-label="Language / ভাষা"><button aria-pressed={lang === "bn"} onClick={() => set("bn")} lang="bn">বাংলা</button><button aria-pressed={lang === "en"} onClick={() => set("en")} lang="en">EN</button></div>;

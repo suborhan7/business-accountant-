@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useI18n, type Key } from "./lib/i18n";
 import { type CarX, type OrderX } from "./lib/logic";
-import { Icon, Pill, useApp } from "./ui";
+import { Icon, Pill, useApp, useInstall } from "./ui";
 
 export type CarFilter = "all" | "stock" | "shipping" | "upcoming" | "short" | "out";
 export type OrderFilter = "all" | "sold" | "prebooked" | "due" | "delivered";
@@ -17,7 +17,7 @@ export function useDeliver() {
 }
 
 export function Home({ go }: { go: Go }) {
-  const { c, open } = useApp(), { t, tk, n } = useI18n(), { busy, deliver } = useDeliver(), x = c.t;
+  const { c, open } = useApp(), { t, tk, n } = useI18n(), { busy, deliver } = useDeliver(), { install } = useInstall(), x = c.t;
   const todo = c.orders.filter((o) => o.items.some((i) => i.status === "sold")).reverse(), short = c.carList.filter(isShort);
   const steps: [Key, number, () => void][] = [["upcoming", x.upcoming, () => go("cars", "upcoming")], ["shipping", x.shipping, () => go("cars", "shipping")], ["inStock", x.stock, () => go("cars", "stock")], ["delivered", x.delivered, () => go("orders", "delivered")]];
   return <>
@@ -25,6 +25,7 @@ export function Home({ go }: { go: Go }) {
       <span>{t("toCollect")}</span><strong>{tk(x.due)}</strong>
       <div><p><span>{t("received")}</span><b>{tk(x.received)}</b></p><p><span>{t("spent")}</span><b>{tk(x.spent)}</b></p></div>
     </button>
+    {install && <div className="install"><span className="grow"><b>{t("install")}</b><small>{t("installHelp")}</small></span><button className="btn small" onClick={install}>{t("install")}</button></div>}
     {!c.carList.length && !c.orders.length ? <Empty title={t("welcome")} text={t("welcomeText")}><StartButtons /></Empty> : <>
       <section><h2>{t("whereCars")}</h2><div className="road">{steps.map(([k, v, f]) => <button key={k} className={v ? "has" : ""} onClick={f}><b>{n(v)}</b><i /><span>{t(k)}</span></button>)}</div></section>
       {short.length > 0 && <section><h2>{t("needsYou")}</h2><div className="card">{short.slice(0, 4).map((s) => <button className="line" key={s.id} onClick={() => open({ k: "car", id: s.id })}><span className="grow"><b>{s.name}</b></span><em className="badnum">−{n(Math.max(-s.free, -s.hand))}</em></button>)}{short.length > 4 && <button className="line all" onClick={() => go("cars", "short")}>{t("seeAll", { n: short.length })}</button>}</div></section>}

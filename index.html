@@ -1,4 +1,8 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Hishab</title><meta name="robots" content="noindex"><meta name="theme-color" content="#0b3d2c"><link rel="icon" href="/icon.svg"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png">
-</head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>
+<script>
+{ let t = "light"; try { t = localStorage.getItem("theme") || t; } catch {} document.documentElement.dataset.theme = t; }
+// Chrome offers installing once, early. Keep the offer for the app's own Install button.
+addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); window.installOffer = e; dispatchEvent(new Event("installoffer")); });
+</script></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>

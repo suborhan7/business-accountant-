@@ -3,6 +3,8 @@ import { TABLES, emptyBook, type Book, type Patch } from "./logic";
 
 const url = import.meta.env.VITE_SUPABASE_URL as string, anon = import.meta.env.VITE_SUPABASE_KEY as string;
 const sb = createClient(url, anon);
+export type Shop = { id: string; name: string; host: boolean };
+export type LinkKind = "partner" | "reset" | "shop";
 export type Member = { user_id: string; name: string };
 export class ApiError extends Error { constructor(public code: string) { super(code); } }
 
@@ -20,10 +22,10 @@ async function callJoin(body: object) {
   const r = await fetch(`${url}/functions/v1/join`, { method: "POST", headers: { "Content-Type": "application/json", apikey: anon }, body: JSON.stringify(body) }).catch(() => { throw new ApiError("save"); });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new ApiError(["link", "password", "email", "input"].includes(j.error) ? j.error : "save");
-  return j as { reset?: boolean; email?: string };
+  return j as { reset?: boolean; shop?: boolean; email?: string };
 }
-export const checkLink = async (code: string) => !!(await callJoin({ code, check: true })).reset;
-export async function join(v: { code: string; name: string; email: string; password: string }) {
+export async function checkLink(code: string): Promise<LinkKind> { const j = await callJoin({ code, check: true }); return j.reset ? "reset" : j.shop ? "shop" : "partner"; }
+export async function join(v: { code: string; shop: string; name: string; email: string; password: string }) {
   const { email } = await callJoin(v);
   await signIn(email!, v.password);
 }
@@ -31,6 +33,20 @@ export async function makeInvite(resetFor: string | null) {
   const { data, error } = await sb.rpc("create_invite", { reset_for: resetFor });
   if (error) throw new ApiError("save");
   return `${location.origin}/#join=${data}`;
+}
+export async function makeShopInvite() {
+  const { data, error } = await sb.rpc("create_shop_invite");
+  if (error) throw new ApiError("save");
+  return `${location.origin}/#join=${data}`;
+}
+/** The signed-in person's shop, or null while the database does not have shops yet. */
+export async function getShop(): Promise<Shop | null> {
+  const { data } = await sb.from("books").select("id,name,host").maybeSingle();
+  return data;
+}
+export async function renameShop(id: string, name: string) {
+  const { error } = await sb.from("books").update({ name }).eq("id", id);
+  if (error) throw new ApiError("save");
 }
 export async function getMembers(): Promise<Member[]> {
   const { data, error } = await sb.from("members").select("user_id,name").order("created_at");
