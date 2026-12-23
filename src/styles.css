@@ -61,3 +61,8 @@ input,select,textarea{width:100%;min-height:48px;font-size:16px;border:1px solid
 .first .stepno{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--mint);font-style:normal;font-weight:700}.first .next .stepno{background:var(--green);color:var(--on)}.first .done b{opacity:.6}.first .sheet{margin-top:12px}
 dialog.ask{margin:auto;width:min(340px,calc(100vw - 32px));border-radius:22px;padding:22px}.ask h2{margin:0 0 16px}.ask .btn{width:100%;margin-top:10px}
 .panel>.note{margin:0 18px 14px}
+.sizes{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}.sizes input{padding-inline:8px;text-align:center}
+.courier{width:100%}.returned{background:var(--rose);color:var(--red)}.views{margin-bottom:18px}.neg{color:var(--red)}.pos{color:var(--green)}
+.strong{font-weight:700;border-top:2px solid var(--ink)!important}.person{padding:14px 16px 4px}.person>small{color:var(--dim)}.person>strong{display:block;font-size:30px;line-height:1.15;font-weight:800}.person .line{padding-inline:0;min-height:44px}.people{display:grid;gap:12px}
+.menu small{display:block;font-size:14px;font-weight:450;color:var(--dim);text-align:left}.menu h3{margin:14px 10px 2px}select.pickm{width:auto;min-width:150px}
+.menu button{width:100%}

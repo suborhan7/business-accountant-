@@ -1,16 +1,22 @@
 import { useState, type ReactNode } from "react";
-import { useI18n, type Key } from "./lib/i18n";
-import { type CarX, type OrderX } from "./lib/logic";
-import { Icon, InApp, Pill, useApp, useInstall } from "./ui";
+import { today, useI18n, type Key } from "./lib/i18n";
+import { alive, type CarX, type Item, type OrderX, type Patch, type Status } from "./lib/logic";
+import { Icon, InApp, Pill, uid, useApp, useInstall } from "./ui";
 
-export type CarFilter = "all" | "stock" | "shipping" | "upcoming" | "short" | "out";
+export type CarFilter = "all" | "stock" | "shipping" | "upcoming" | "short" | "out" | "diecast" | "clothing";
 export type OrderFilter = "all" | "sold" | "prebooked" | "due" | "delivered";
 export type Go = (tab: "cars" | "orders" | "money", filter?: string, q?: string) => void;
 const isShort = (c: CarX) => c.free < 0 || c.hand < 0;
 const Empty = ({ title, text, children }: { title: string; text: string; children: ReactNode }) => <div className="empty"><h2>{title}</h2><p>{text}</p>{children}</div>;
 const StartButtons = () => { const { open } = useApp(), { t } = useI18n(); return <div className="starts"><button className="btn main" onClick={() => open({ k: "carForm" })}>{t("newCar")}</button><button className="btn" onClick={() => open({ k: "paste" })}><Icon n="sheet" s={20} />{t("paste")}</button></div>; };
 
-export function deliverPatch(o: OrderX) { return { items: o.items.filter((i) => i.status === "sold").map((i) => ({ ...i, status: "delivered" as const })) }; }
+/** Changes the status of some items. When the last sold item of a COD order arrives, the courier has collected what was due. */
+export function statusPatch(o: OrderX, ids: string[], status: Status): Patch {
+  const items: Item[] = o.items.filter((i) => ids.includes(i.id)).map((i) => ({ ...i, status })), after = o.items.map((i) => (ids.includes(i.id) ? status : i.status)).filter(alive);
+  const cod = o.cod && status === "delivered" && !after.includes("sold") && !after.includes("prebooked") && !o.items.some((i) => ids.includes(i.id) && !alive(i.status)) ? o.due : 0;
+  return { items, payments: cod > 0 ? [{ id: uid(), order_id: o.id, amount: cod, paid_on: today(), via: "courier" }] : [] };
+}
+const deliverPatch = (o: OrderX) => statusPatch(o, o.items.filter((i) => i.status === "sold").map((i) => i.id), "delivered");
 export function useDeliver() {
   const { commit, notify } = useApp(), [busy, setBusy] = useState("");
   return { busy, deliver: async (o: OrderX) => { setBusy(o.id); try { await commit(deliverPatch(o), "delivered"); } catch { notify("e_save"); } setBusy(""); } };
@@ -40,6 +46,7 @@ export function Home({ go }: { go: Go }) {
     {(c.carList.length > 0 || c.orders.length > 0) && <>
       <section><h2>{t("whereCars")}</h2><div className="road">{steps.map(([k, v, f]) => <button key={k} className={v ? "has" : ""} onClick={f}><b>{n(v)}</b><i /><span>{t(k)}</span></button>)}</div></section>
       {short.length > 0 && <section><h2>{t("needsYou")}</h2><div className="card">{short.slice(0, 4).map((s) => <button className="line" key={s.id} onClick={() => open({ k: "car", id: s.id })}><span className="grow"><b>{s.name}</b></span><em className="badnum">−{n(Math.max(-s.free, -s.hand))}</em></button>)}{short.length > 4 && <button className="line all" onClick={() => go("cars", "short")}>{t("seeAll", { n: short.length })}</button>}</div></section>}
+      {c.have.courier >= 1 && <button className="card line courier" onClick={() => open({ k: "moneyForm", kind: "courier_in" })}><span className="grow"><b>{t("w_courier")}</b><small>{t("m_courier_in")}?</small></span><em>{tk(c.have.courier)}</em><Icon n="next" s={18} /></button>}
       <section><h2>{t("toDeliver")}</h2><div className="card">{!todo.length && <p className="quiet"><Icon n="check" s={20} />{t("allDone")}</p>}
         {todo.slice(0, 5).map((o) => <div className="line" key={o.id}><button className="grow plain" onClick={() => open({ k: "order", id: o.id })}><b>{o.customer}</b><small>{o.items.filter((i) => i.status === "sold").map((i) => `${n(i.qty)}× ${i.name}`).join(", ")}</small>{o.due > 0 && <small className="owe">{t("due", { n: tk(o.due) })}</small>}</button><button className="btn small" disabled={busy === o.id} onClick={() => deliver(o)}>{t("markDelivered")}</button></div>)}
         {todo.length > 5 && <button className="line all" onClick={() => go("orders", "sold")}>{t("seeAll", { n: todo.length })}</button>}</div></section>
@@ -52,12 +59,13 @@ function Tools<F extends string>({ q, setQ, ph, f, setF, opts }: { q: string; se
   return <div className="tools"><label className="search"><Icon n="search" s={20} /><input type="search" value={q} placeholder={ph} aria-label={ph} onChange={(e) => setQ(e.target.value)} /></label>
     <div className="chips">{opts.filter(([k, , c]) => c || k === "all" || k === f).map(([k, l, c]) => <button key={k} aria-pressed={k === f} onClick={() => setF(k)}>{l} <span>{n(c)}</span></button>)}</div></div>;
 }
-const Stats = ({ s }: { s: [string, string][] }) => <dl className="stats">{s.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
+export const Stats = ({ s }: { s: [string, string][] }) => <dl className="stats">{s.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
 
 export function Cars({ f, setF, q, setQ }: { f: CarFilter; setF: (f: CarFilter) => void; q: string; setQ: (s: string) => void }) {
   const { c, open } = useApp(), { t, tk, n } = useI18n(), [max, setMax] = useState(100);
-  const tests: Record<CarFilter, (c: CarX) => boolean> = { all: () => true, stock: (x) => x.hand > 0, shipping: (x) => x.shipping > 0, upcoming: (x) => x.upcoming > 0, short: isShort, out: (x) => x.lots.length > 0 && x.free === 0 };
-  const names: Record<CarFilter, Key> = { all: "all", stock: "inStock", shipping: "shipping", upcoming: "upcoming", short: "short", out: "soldOut" };
+  const mixed = c.carList.some((x) => x.line === "clothing");
+  const tests: Record<CarFilter, (c: CarX) => boolean> = { all: () => true, stock: (x) => x.hand > 0, shipping: (x) => x.shipping > 0, upcoming: (x) => x.upcoming > 0, short: isShort, out: (x) => x.lots.length > 0 && x.free === 0, diecast: (x) => mixed && x.line !== "clothing", clothing: (x) => x.line === "clothing" };
+  const names: Record<CarFilter, Key> = { all: "all", stock: "inStock", shipping: "shipping", upcoming: "upcoming", short: "short", out: "soldOut", diecast: "diecast", clothing: "clothing" };
   const list = c.carList.filter((x) => tests[f](x) && `${x.name} ${x.brand}`.toLowerCase().includes(q.trim().toLowerCase()));
   if (!c.carList.length) return <Empty title={t("noCars")} text={t("welcomeText")}><StartButtons /></Empty>;
   return <>
@@ -91,14 +99,3 @@ export function Orders({ f, setF, q, setQ }: { f: OrderFilter; setF: (f: OrderFi
   </>;
 }
 
-export function Money({ go }: { go: Go }) {
-  const { c, book, open } = useApp(), { t, tk, day, mon } = useI18n(), x = c.t, costs = [...book.costs].sort((a, b) => b.spent_on.localeCompare(a.spent_on));
-  const L = ({ k, v, help, warn }: { k: Key; v: number; help?: string; warn?: string }) => <div className="line"><span className="grow">{t(k)}{help && <small>{help}</small>}{warn && <small className="owe">{warn}</small>}</span><em>{tk(v)}</em></div>;
-  return <>
-    <Stats s={[[t("received"), tk(x.received)], [t("spent"), tk(x.spent)], [t("toCollect"), tk(x.due)], [t("balance"), tk(x.received - x.spent)]]} />
-    <section><h2>{t("whoOwes")}</h2><div className="card">{!c.owes.length && <p className="quiet"><Icon n="check" s={20} />{t("nobodyOwes")}</p>}{c.owes.map((o) => <button className="line" key={o.name} onClick={() => go("orders", "due", o.name)}><b className="grow">{o.name}</b><em className="owe">{tk(o.due)}</em><Icon n="next" s={18} /></button>)}</div></section>
-    <section><h2>{t("addsUp")}</h2><div className="card"><L k="profit" v={x.sales - x.cogs} help={t("profitHelp")} warn={x.noCost ? t("noCost", { n: x.noCost }) : ""} /><L k="spentCars" v={x.carSpend} help={t("spentCarsHelp")} /><L k="otherCosts" v={x.other} /><L k="dueSales" v={x.due - x.duePre} /><L k="duePre" v={x.duePre} /></div></section>
-    <section><div className="shd"><h2>{t("otherCosts")}</h2><button className="btn small" onClick={() => open({ k: "cost" })}>{t("newCost")}</button></div><div className="card">{!costs.length && <p className="quiet">{t("noCosts")}</p>}{costs.map((k) => <button className="line" key={k.id} onClick={() => open({ k: "cost", id: k.id })}><span className="grow"><b>{k.what || t(("c_" + k.type) as Key)}</b><small>{t(("c_" + k.type) as Key)} · {day(k.spent_on)}</small></span><em>{tk(k.amount)}</em></button>)}</div></section>
-    {c.months.length > 0 && <section><h2>{t("months")}</h2><div className="card scroll"><table><thead><tr><th>{t("month")}</th><th>{t("received")}</th><th>{t("spent")}</th><th>{t("diff")}</th></tr></thead><tbody>{c.months.map(([m, v]) => <tr key={m}><td>{mon(m)}</td><td>{tk(v.in)}</td><td>{tk(v.out)}</td><td><b>{tk(v.in - v.out)}</b></td></tr>)}</tbody></table></div></section>}
-  </>;
-}

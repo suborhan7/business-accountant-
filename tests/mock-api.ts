@@ -9,7 +9,7 @@ export const makeShopInvite = async () => location.origin + "/#join=" + "b".repe
 export type Member = { user_id: string; name: string };
 export class ApiError extends Error { constructor(public code: string) { super(code); } }
 const w = window as unknown as { failNext?: boolean; seed?: Book; book: Book };
-w.book = w.seed ?? emptyBook();
+w.book = { ...emptyBook(), ...w.seed };
 let tell: (id: string | null) => void = () => {};
 export const onUser = (f: (id: string | null) => void) => { tell = f; f(location.search.includes("out") ? null : "u1"); return () => {}; };
 export const signIn = async (_e: string, p: string) => { if (p === "wrong") throw new ApiError("login"); tell("u1"); };

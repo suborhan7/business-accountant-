@@ -7,7 +7,8 @@ import * as api from "#api";
 import { I18nCtx, STRINGS, makeI18n, useI18n, type Key, type Lang } from "./lib/i18n";
 import { applyPatch, calc, emptyBook, invert, type Book, type Patch } from "./lib/logic";
 import { AppCtx, Form, Icon, InApp, Inp, LangToggle, PwInp, initials, type SheetState } from "./ui";
-import { Cars, Home, Money, Orders, type CarFilter, type Go, type OrderFilter } from "./pages";
+import { Money } from "./accounts";
+import { Cars, Home, Orders, type CarFilter, type Go, type OrderFilter } from "./pages";
 import { Sheets } from "./sheets";
 
 type Tab = "home" | "cars" | "orders" | "money";
