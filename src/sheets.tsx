@@ -40,13 +40,15 @@ function CarView({ id }: { id: string }) {
 
 type LotF = { id: string; qty: string; cost: string; stage: Stage; bought_on: string };
 function CarForm({ id }: { id?: string }) {
-  const { c, commit } = useApp(), { t } = useI18n(), close = useClose(), old = id ? c.cars.get(id) : undefined;
+  const { c, commit } = useApp(), { t, tk } = useI18n(), close = useClose(), old = id ? c.cars.get(id) : undefined;
   const blank = (): LotF => ({ id: uid(), qty: "", cost: "", stage: "stock", bought_on: today() });
   const [f, setF] = useState({ name: old?.name ?? "", brand: old?.brand ?? "", price: str(old?.price) });
   const [lots, setLots] = useState<LotF[]>(old ? old.lots.map((l) => ({ ...l, qty: str(l.qty), cost: str(l.cost) })) : [blank()]);
   const put = (i: number, v: Partial<LotF>) => setLots(lots.map((l, j) => (j === i ? { ...l, ...v } : l)));
+  const [more, setMore] = useState(!!id);
   const submit = async () => {
     const name = f.name.trim(); if (!name) return t("e_name");
+    if (lots.some((l) => !int(l.qty))) return t("e_pieces");
     if (c.carList.some((x) => x.id !== id && key(x.name) === key(name))) return t("e_dup");
     const cid = id ?? uid(), keep: Lot[] = lots.filter((l) => int(l.qty) > 0).map((l) => ({ id: l.id, car_id: cid, qty: int(l.qty), cost: num(l.cost), stage: l.stage, bought_on: l.bought_on || today() }));
     // Orders carry the car's name, so a rename follows through to them.
@@ -56,12 +58,14 @@ function CarForm({ id }: { id?: string }) {
   const del = async () => { const used = c.orders.filter((o) => o.items.some((i) => i.car_id === id && i.status !== "cancelled")).length; if (used) return t("e_inuse", { n: used }); await commit({ del: { cars: [id!] } }, "deleted"); close(); };
   return <Sheet title={t(id ? "editCar" : "newCar")} onClose={close}><Form submit={submit} onDelete={id ? del : undefined}>
     <Inp label={t("carName")} v={f.name} set={(name) => setF({ ...f, name })} />
-    <div className="two"><Inp label={t("sellPrice")} money v={f.price} set={(price) => setF({ ...f, price })} /><Inp label={t("brand")} hint={t("optional")} v={f.brand} set={(brand) => setF({ ...f, brand })} /></div>
+    <Inp label={t("sellPrice")} money v={f.price} set={(price) => setF({ ...f, price })} />
+    {more && <Inp label={t("brand")} hint={t("optional")} v={f.brand} set={(brand) => setF({ ...f, brand })} />}
     <h3>{t("lots")}</h3>
-    {lots.map((l, i) => <div className="box" key={l.id}><Seg label={t("where")} v={l.stage} set={(stage) => put(i, { stage })} opts={STAGES.map((s) => [s, t(stageKey[s])])} />
+    {lots.map((l, i) => <div className="box" key={l.id}><Seg label={t("where")} v={l.stage} set={(stage) => put(i, { stage })} opts={STAGES.map((s) => [s, t(stageKey[s])])} /><p className="sub">{t(("h_" + l.stage) as Key)}</p>
       <div className="two"><Inp label={t("pieces")} number v={l.qty} set={(qty) => put(i, { qty })} /><Inp label={t("costEach")} money v={l.cost} set={(cost) => put(i, { cost })} /></div>
-      <div className="two end"><Inp label={t("boughtOn")} type="date" v={l.bought_on} set={(bought_on) => put(i, { bought_on })} /><button type="button" className="btn text" onClick={() => setLots(lots.filter((_, j) => j !== i))}>{t("remove")}</button></div></div>)}
-    <button type="button" className="btn" onClick={() => setLots([...lots, blank()])}>{t("addLot")}</button><p className="sub">{t("lotsHelp")}</p>
+      {int(l.qty) * num(l.cost) > 0 && <p className="sub">{t("buyTotal", { n: tk(int(l.qty) * num(l.cost)) })}</p>}
+      <div className="two end">{more && <Inp label={t("boughtOn")} type="date" v={l.bought_on} set={(bought_on) => put(i, { bought_on })} />}<button type="button" className="btn text" onClick={() => setLots(lots.filter((_, j) => j !== i))}>{t("remove")}</button></div></div>)}
+    <button type="button" className="btn" onClick={() => setLots([...lots, blank()])}>{t("addLot")}</button>{id && <p className="sub">{t("lotsHelp")}</p>}{!more && <button type="button" className="btn text" onClick={() => setMore(true)}>+ {t("more_car")}</button>}
   </Form></Sheet>;
 }
 
@@ -100,8 +104,9 @@ function OrderForm({ id, car }: { id?: string; car?: string }) {
   const fill = (i: ItemF, name: string): ItemF => { const x = find(name); return { ...i, name, price: x && !i.price ? str(x.price) : i.price, status: x && !i.touched ? (x.hand - x.sold - x.pre > 0 ? "sold" : "prebooked") : i.status }; };
   const blank = (): ItemF => ({ id: uid(), name: "", qty: "1", price: "", status: "prebooked", touched: false }), pblank = (): PayF => ({ id: uid(), amount: "", paid_on: today() });
   const [f, setF] = useState({ customer: old?.customer ?? "", note: old?.note ?? "", ordered_on: old?.ordered_on ?? today() });
-  const [items, setItems] = useState<ItemF[]>(() => old ? old.items.map((i) => ({ ...i, qty: str(i.qty), price: str(i.price), touched: true })) : [car ? fill(blank(), c.cars.get(car)?.name ?? "") : blank()]);
+  const [items, setItems] = useState<ItemF[]>(() => old ? old.items.map((i) => ({ ...i, qty: str(i.qty), price: String(i.price), touched: true })) : [car ? fill(blank(), c.cars.get(car)?.name ?? "") : blank()]);
   const [pays, setPays] = useState<PayF[]>(() => old ? old.pays.map((p) => ({ ...p, amount: str(p.amount) })) : [pblank()]);
+  const [more, setMore] = useState(!!id);
   const put = (i: number, g: (x: ItemF) => ItemF) => setItems(items.map((x, j) => (j === i ? g(x) : x)));
   const total = items.reduce((a, i) => a + (i.status === "cancelled" ? 0 : int(i.qty) * num(i.price)), 0), paid = pays.reduce((a, p) => a + num(p.amount), 0);
   const customers = useMemo(() => [...new Map(c.orders.map((o) => [key(o.customer), { name: o.customer }])).values()], [c]);
@@ -109,6 +114,7 @@ function OrderForm({ id, car }: { id?: string; car?: string }) {
   const submit = async () => {
     const customer = f.customer.trim(); if (!customer) return t("e_customer");
     const used = items.filter((i) => i.name.trim() || num(i.price)); if (!used.length || used.some((i) => !i.name.trim() || !int(i.qty))) return t("e_items");
+    if (used.some((i) => i.status !== "cancelled" && !i.price.trim())) return t("e_price");
     const oid = id ?? uid(), p: Patch = { cars: [], orders: [{ id: oid, customer, note: f.note.trim(), ordered_on: f.ordered_on || today() }], items: [], payments: [] }, fresh = new Map<string, string>();
     for (const i of used) {
       const was = old?.items.find((x) => x.id === i.id), name = i.name.trim(), k = key(name);
@@ -125,12 +131,13 @@ function OrderForm({ id, car }: { id?: string; car?: string }) {
     {items.map((i, x) => <div className="box" key={i.id}><Pick label={t("car")} v={i.name} set={(name) => put(x, (o) => fill(o, name))} list={carOpts} />
       {i.name.trim() && <p className="sub">{(() => { const k = find(i.name); return k ? t("carHint", { a: Math.max(0, k.hand), b: Math.max(0, k.free) }) : id && old?.items.some((o) => o.id === i.id && key(o.name) === key(i.name)) ? "" : t("willAdd"); })()}</p>}
       <div className="two"><Inp label={t("pieces")} number v={i.qty} set={(qty) => put(x, (o) => ({ ...o, qty }))} /><Inp label={t("priceEach")} money v={i.price} set={(price) => put(x, (o) => ({ ...o, price }))} /></div>
-      <Seg label={t("status")} v={i.status} set={(status) => put(x, (o) => ({ ...o, status, touched: true }))} opts={STATUSES.filter((s) => id || s !== "cancelled").map((s) => [s, t(statusKey[s])])} />
+      <Seg label={t("status")} v={i.status} set={(status) => put(x, (o) => ({ ...o, status, touched: true }))} opts={STATUSES.filter((s) => id || s !== "cancelled").map((s) => [s, t(statusKey[s])])} /><p className="sub">{t(("h_" + i.status) as Key)}</p>
       {items.length > 1 && <button type="button" className="btn text" onClick={() => setItems(items.filter((_, j) => j !== x))}>{t("remove")}</button>}</div>)}
     <button type="button" className="btn" onClick={() => setItems([...items, blank()])}>{t("addAnother")}</button>
-    <h3>{t("moneyIn")}</h3>{pays.map((p, x) => <div className="two" key={p.id}><Inp label={t("amount")} money v={p.amount} set={(amount) => setPays(pays.map((o, j) => (j === x ? { ...o, amount } : o)))} /><Inp label={t("date")} type="date" v={p.paid_on} set={(paid_on) => setPays(pays.map((o, j) => (j === x ? { ...o, paid_on } : o)))} /></div>)}
+    <h3>{t("moneyIn")}</h3>{pays.map((p, x) => <div className={more || x ? "two" : ""} key={p.id}><Inp label={t("amount")} money v={p.amount} set={(amount) => setPays(pays.map((o, j) => (j === x ? { ...o, amount } : o)))} />{(more || x > 0) && <Inp label={t("date")} type="date" v={p.paid_on} set={(paid_on) => setPays(pays.map((o, j) => (j === x ? { ...o, paid_on } : o)))} />}</div>)}
     <div className="acts"><button type="button" className="btn text" onClick={() => setPays([...pays, pblank()])}>{t("addPayment")}</button><b className={total > paid ? "owe" : ""}>{total >= paid ? t("due", { n: tk(total - paid) }) : t("refund", { n: tk(paid - total) })}</b></div>
-    <div className="two"><Inp label={t("orderDate")} type="date" v={f.ordered_on} set={(ordered_on) => setF({ ...f, ordered_on })} /><Inp label={t("note")} hint={t("optional")} v={f.note} set={(note) => setF({ ...f, note })} /></div>
+    {!more && <button type="button" className="btn text" onClick={() => setMore(true)}>+ {t("more_order")}</button>}
+    {more && <div className="two"><Inp label={t("orderDate")} type="date" v={f.ordered_on} set={(ordered_on) => setF({ ...f, ordered_on })} /><Inp label={t("note")} hint={t("optional")} v={f.note} set={(note) => setF({ ...f, note })} /></div>}
   </Form></Sheet>;
 }
 

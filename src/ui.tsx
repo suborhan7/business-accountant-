@@ -12,29 +12,31 @@ export const Icon = ({ n, s = 24 }: { n: string; s?: number }) => <svg width={s}
 export type SheetState =
   | { k: "add" } | { k: "account" } | { k: "paste" } | { k: "cost"; id?: string } | { k: "car"; id: string } | { k: "carForm"; id?: string } | { k: "move"; id: string }
   | { k: "order"; id: string } | { k: "orderForm"; id?: string; car?: string } | { k: "pay"; id: string };
-export type AppApi = { shop: Shop | null; reload: () => void; book: Book; c: Calc; commit: (p: Patch, msg?: Key) => Promise<void>; open: (s: SheetState | null) => void; notify: (k: Key) => void };
+export type AppApi = { shop: Shop | null; reload: () => void; book: Book; c: Calc; commit: (p: Patch, msg?: Key) => Promise<void>; open: (s: SheetState | null) => void; notify: (k: Key) => void; dirty: { current: boolean } };
 export const AppCtx = createContext<AppApi>(null as never);
 export const useApp = () => useContext(AppCtx);
 
 export function Sheet({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null), { t } = useI18n();
   useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); d.focus(); return () => d.close(); }, []);
-  return <dialog ref={ref} tabIndex={-1} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }}>
+  return <dialog ref={ref} tabIndex={-1} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }}
+    // Android can close a dialog on Back without asking. Reopen it so onClose decides.
+    onClose={(e) => { if (e.target === ref.current && !ref.current.open) { ref.current.showModal(); onClose(); } }}>
     <div className="shead"><h2>{title}</h2><button type="button" className="icon" aria-label={t("close")} onClick={onClose}><Icon n="close" /></button></div>
     {children}
   </dialog>;
 }
 /** A form with one save button. submit returns an error to show, or nothing when it is done. */
 export function Form({ children, submit, label, onDelete }: { children: ReactNode; submit: () => Promise<string | void>; label?: string; onDelete?: () => Promise<string | void> }) {
-  const { t } = useI18n(), [err, setErr] = useState(""), [busy, setBusy] = useState(false), alive = useRef(true);
-  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const { t } = useI18n(), [err, setErr] = useState(""), [busy, setBusy] = useState(false), alive = useRef(true), dirty = useApp()?.dirty;
+  useEffect(() => { alive.current = true; return () => { alive.current = false; if (dirty) dirty.current = false; }; }, [dirty]);
   const run = async (f: () => Promise<string | void>) => {
     setBusy(true); setErr("");
     let m: string | void;
     try { m = await f(); } catch { m = t("e_save"); }
     if (alive.current) { setBusy(false); setErr(m || ""); }
   };
-  return <form noValidate onSubmit={(e: FormEvent) => { e.preventDefault(); if (!busy) run(submit); }}>
+  return <form noValidate onInput={() => { if (dirty) dirty.current = true; }} onSubmit={(e: FormEvent) => { e.preventDefault(); if (!busy) run(submit); }}>
     <div className="sbody">{children}</div>
     <div className="sfoot">{err && <p className="err" role="alert">{err}</p>}<div className="row2">{onDelete && <button type="button" className="btn danger" disabled={busy} onClick={() => run(onDelete)}>{t("delete")}</button>}<button className="btn main" disabled={busy}>{busy ? t("saving") : (label ?? t("save"))}</button></div></div>
   </form>;
@@ -44,6 +46,12 @@ export const Inp = ({ label, v, set, hint, type = "text", money, number, auto }:
 export function Seg<T extends string>({ label, v, set, opts }: { label: string; v: T; set: (v: T) => void; opts: [T, string][] }) {
   return <div className="field" role="radiogroup" aria-label={label}><span>{label}</span><div className="seg">{opts.map(([k, l]) => <button type="button" key={k} role="radio" aria-checked={k === v} onClick={() => set(k)}>{l}</button>)}</div></div>;
 }
+export function PwInp({ label, hint, v, set, auto }: InpProps) {
+  const { t } = useI18n(), [on, setOn] = useState(false);
+  return <div className="pw"><Inp label={label} hint={hint} v={v} set={set} auto={auto} type={on ? "text" : "password"} /><button type="button" className="btn text" onClick={() => setOn(!on)}>{t(on ? "hide" : "show")}</button></div>;
+}
+/** Shown inside Messenger's and Facebook's own browser, where a login is not kept and installing is impossible. */
+export const InApp = () => { const { t } = useI18n(); return /FBAN|FBAV|FB_IAB|Messenger|Instagram/.test(navigator.userAgent) ? <p className="note">{t("inApp")}</p> : null; };
 /** A text box that offers matches as big tap targets instead of the browser's own list. */
 export function Pick({ label, v, set, list }: { label: string; v: string; set: (v: string) => void; list: { name: string; sub?: string }[] }) {
   const [on, setOn] = useState(false), q = v.trim().toLowerCase();

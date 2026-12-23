@@ -1,14 +1,14 @@
 import { useState, type ReactNode } from "react";
 import { useI18n, type Key } from "./lib/i18n";
 import { type CarX, type OrderX } from "./lib/logic";
-import { Icon, Pill, useApp, useInstall } from "./ui";
+import { Icon, InApp, Pill, useApp, useInstall } from "./ui";
 
 export type CarFilter = "all" | "stock" | "shipping" | "upcoming" | "short" | "out";
 export type OrderFilter = "all" | "sold" | "prebooked" | "due" | "delivered";
 export type Go = (tab: "cars" | "orders" | "money", filter?: string, q?: string) => void;
 const isShort = (c: CarX) => c.free < 0 || c.hand < 0;
 const Empty = ({ title, text, children }: { title: string; text: string; children: ReactNode }) => <div className="empty"><h2>{title}</h2><p>{text}</p>{children}</div>;
-const StartButtons = () => { const { open } = useApp(), { t } = useI18n(); return <div className="starts"><button className="btn main" onClick={() => open({ k: "paste" })}><Icon n="sheet" s={20} />{t("paste")}</button><button className="btn" onClick={() => open({ k: "carForm" })}>{t("newCar")}</button></div>; };
+const StartButtons = () => { const { open } = useApp(), { t } = useI18n(); return <div className="starts"><button className="btn main" onClick={() => open({ k: "carForm" })}>{t("newCar")}</button><button className="btn" onClick={() => open({ k: "paste" })}><Icon n="sheet" s={20} />{t("paste")}</button></div>; };
 
 export function deliverPatch(o: OrderX) { return { items: o.items.filter((i) => i.status === "sold").map((i) => ({ ...i, status: "delivered" as const })) }; }
 export function useDeliver() {
@@ -16,6 +16,15 @@ export function useDeliver() {
   return { busy, deliver: async (o: OrderX) => { setBusy(o.id); try { await commit(deliverPatch(o), "delivered"); } catch { notify("e_save"); } setBusy(""); } };
 }
 
+/** Stays on Home until the shop has its first car and first order. */
+function FirstSteps() {
+  const { c, book, open } = useApp(), { t, n } = useI18n(), hasCar = book.lots.length > 0;
+  const steps: [Key, Key, boolean, () => void][] = [["step1", "step1h", hasCar, () => open({ k: "carForm" })], ["step2", "step2h", c.orders.length > 0, () => open({ k: "orderForm" })], ["step3", "step3h", book.costs.length > 0, () => open({ k: "cost" })]];
+  if (hasCar && c.orders.length) return null;
+  const next = steps.findIndex((s) => !s[2]);
+  return <section className="first"><h2>{t("firstSteps")}</h2><div className="card">{steps.map(([k, h, done, f], i) => <button key={k} className={"line" + (done ? " done" : i === next ? " next" : "")} onClick={f}><i className="stepno">{done ? <Icon n="check" s={18} /> : n(i + 1)}</i><span className="grow"><b>{t(k)}</b><small>{t(h)}</small></span><Icon n="next" s={18} /></button>)}</div>
+    {!c.carList.length && <button className="btn wide sheet" onClick={() => open({ k: "paste" })}><Icon n="sheet" s={20} />{t("paste")}</button>}</section>;
+}
 export function Home({ go }: { go: Go }) {
   const { c, open } = useApp(), { t, tk, n } = useI18n(), { busy, deliver } = useDeliver(), { install } = useInstall(), x = c.t;
   const todo = c.orders.filter((o) => o.items.some((i) => i.status === "sold")).reverse(), short = c.carList.filter(isShort);
@@ -25,8 +34,10 @@ export function Home({ go }: { go: Go }) {
       <span>{t("toCollect")}</span><strong>{tk(x.due)}</strong>
       <div><p><span>{t("received")}</span><b>{tk(x.received)}</b></p><p><span>{t("spent")}</span><b>{tk(x.spent)}</b></p></div>
     </button>
+    <InApp />
     {install && <div className="install"><span className="grow"><b>{t("install")}</b><small>{t("installHelp")}</small></span><button className="btn small" onClick={install}>{t("install")}</button></div>}
-    {!c.carList.length && !c.orders.length ? <Empty title={t("welcome")} text={t("welcomeText")}><StartButtons /></Empty> : <>
+    <FirstSteps />
+    {(c.carList.length > 0 || c.orders.length > 0) && <>
       <section><h2>{t("whereCars")}</h2><div className="road">{steps.map(([k, v, f]) => <button key={k} className={v ? "has" : ""} onClick={f}><b>{n(v)}</b><i /><span>{t(k)}</span></button>)}</div></section>
       {short.length > 0 && <section><h2>{t("needsYou")}</h2><div className="card">{short.slice(0, 4).map((s) => <button className="line" key={s.id} onClick={() => open({ k: "car", id: s.id })}><span className="grow"><b>{s.name}</b></span><em className="badnum">−{n(Math.max(-s.free, -s.hand))}</em></button>)}{short.length > 4 && <button className="line all" onClick={() => go("cars", "short")}>{t("seeAll", { n: short.length })}</button>}</div></section>}
       <section><h2>{t("toDeliver")}</h2><div className="card">{!todo.length && <p className="quiet"><Icon n="check" s={20} />{t("allDone")}</p>}
